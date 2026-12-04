@@ -21,10 +21,10 @@ jobs:
             target: x86_64-unknown-linux-gnu
             output: fjall.linux-x64-gnu.node
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -78,10 +78,10 @@ jobs:
       contents: write
       id-token: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           # Trusted publishing (OIDC) requires npm >= 11.5.1. Node 24 (LTS)
           # bundles npm 11.16+, so we rely on the bundled npm rather than a
