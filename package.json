@@ -38,11 +38,11 @@
     "format": "prettier --write ."
   },
   "devDependencies": {
-    "@napi-rs/cli": "^3.10.12",
-    "@types/node": "^26.6.6",
-    "prettier": "^3.10.1",
+    "@napi-rs/cli": "^3.11.1",
+    "@types/node": "^26.6.11",
+    "prettier": "^3.10.2",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   },
   "allowScripts": {
     "fsevents": false
