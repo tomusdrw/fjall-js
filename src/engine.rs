@@ -96,8 +96,8 @@ impl std::fmt::Display for EngineError {
 static DROP_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 pub struct Engine {
-    keyspace: fjall::Keyspace,
-    partitions: Mutex<HashMap<String, fjall::PartitionHandle>>,
+    keyspace: fjall::Database,
+    partitions: Mutex<HashMap<String, fjall::Keyspace>>,
     #[allow(dead_code)]
     key: CanonicalKey,
     cache_size_bytes: Option<u64>,
@@ -155,21 +155,21 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn open_fjall(cfg: &EngineConfig) -> Result<fjall::Keyspace, EngineError> {
-    let mut config = fjall::Config::new(&cfg.path);
+fn open_fjall(cfg: &EngineConfig) -> Result<fjall::Database, EngineError> {
+    let mut builder = fjall::Database::builder(&cfg.path);
     if let Some(bytes) = cfg.cache_size_bytes {
         if bytes >= 1 {
-            config = config.cache_size(bytes);
+            builder = builder.cache_size(bytes);
         }
     }
-    // NOTE: fjall 2.x takes no OS directory lock, so a second open of the same
-    // directory does not error here. Engine sharing is enforced ONLY by the
-    // canonical-path registry above. Divergent path spellings of the same dir,
-    // or a second process, are unguarded and can corrupt — a documented
-    // limitation: pass an identical path from every worker, one process per dir.
-    // Callers that need hard double-open protection must provide their own
-    // mechanism (e.g. an OS advisory lockfile on the data directory).
-    config.open().map_err(|e| EngineError::Fjall(e.to_string()))
+    // NOTE: fjall 3.x locks the data directory using the Rust file locking API,
+    // so a second open of the same directory by another process now errors here.
+    // Engine sharing is therefore enforced by BOTH fjall's lock and the
+    // canonical-path registry above. Pass an identical path from every worker,
+    // one process per dir — same constraint as before, the lock only hardens it.
+    builder
+        .open()
+        .map_err(|e| EngineError::Fjall(e.to_string()))
 }
 
 /// Attach to the shared engine for `cfg.path`, creating it if none exists.
@@ -365,20 +365,21 @@ fn live_engine(state: &Arc<HandleState>) -> Result<Arc<Engine>, EngineError> {
 /// Open (idempotently) a partition, retrying briefly while a concurrent
 /// [`delete_partition`] of the same name is still draining.
 ///
-/// A `delete_partition` writes fjall's `.deleted` marker and then removes the
-/// directory in the background; until the marker is gone fjall refuses to
-/// recreate the partition, returning `PartitionDeleted`. In this engine that
-/// state is always transient — a live `.deleted` marker means some delete is in
-/// progress (crash-leftover markers are cleaned during keyspace-open recovery,
-/// not here) — so we wait it out rather than surface a spurious error to a
-/// caller that merely raced a reset. Bounded by [`PARTITION_DELETE_MAX_WAIT`], so
-/// a genuinely stuck marker (e.g. a failed `remove_dir_all`) surfaces the error
-/// instead of hanging forever.
+/// In fjall 3.x a `delete_keyspace` tombstones the keyspace in the meta
+/// keyspace and marks the handle deleted, rather than leaving an on-disk marker
+/// that blocks recreation. A recreate of the same name therefore allocates a
+/// fresh keyspace (new id + directory) and yields empty data immediately, so the
+/// [`KeyspaceDeleted`] variant below is effectively unreachable from `keyspace()`
+/// — this retry is now purely defensive: if a handle to the same name is ever
+/// briefly observed in a deleted state we wait it out rather than surface a
+/// spurious error to a caller that merely raced a reset. Bounded by
+/// [`PARTITION_DELETE_MAX_WAIT`], so a genuinely stuck operation surfaces the
+/// error instead of hanging forever.
 ///
 /// Each *attempt* holds the `partitions` lock across the whole check-open-insert
 /// so a concurrent `delete_partition` cannot interleave and leave us caching a
-/// handle to a partition it just destroyed. But the lock is **released before
-/// each sleep**, so a slow drain of one partition does not stall unrelated
+/// handle to a keyspace it just destroyed. But the lock is **released before
+/// each sleep**, so a slow drain of one keyspace does not stall unrelated
 /// `open`/`resolve`/`delete` calls on the shared engine — they take the lock in
 /// the gaps between attempts.
 pub fn open_partition(state: &Arc<HandleState>, name: &str) -> Result<(), EngineError> {
@@ -392,16 +393,16 @@ pub fn open_partition(state: &Arc<HandleState>, name: &str) -> Result<(), Engine
             }
             match engine
                 .keyspace
-                .open_partition(name, fjall::PartitionCreateOptions::default())
+                .keyspace(name, fjall::KeyspaceCreateOptions::default)
             {
                 Ok(handle) => {
                     parts.insert(name.to_string(), handle);
                     return Ok(());
                 }
-                // Transient: a delete of this name is still draining. Fall through
-                // to sleep — but only after dropping the lock at the end of this
-                // scope, never while holding it.
-                Err(fjall::Error::PartitionDeleted)
+                // Defensive only (see doc comment): a delete of this name is
+                // still draining. Fall through to sleep — but only after dropping
+                // the lock at the end of this scope, never while holding it.
+                Err(fjall::Error::KeyspaceDeleted)
                     if start.elapsed() < PARTITION_DELETE_MAX_WAIT => {}
                 Err(e) => return Err(EngineError::Fjall(e.to_string())),
             }
@@ -414,58 +415,45 @@ pub fn open_partition(state: &Arc<HandleState>, name: &str) -> Result<(), Engine
 /// returns, a subsequent [`open_partition`] with the same name creates a fresh,
 /// empty partition (that reopen absorbs the brief post-delete window; see below).
 ///
-/// fjall removes the partition's on-disk directory in `PartitionHandle::drop`
-/// (only when the *last* `Arc` clone of the handle is dropped, with its
-/// `is_deleted` flag set). `keyspace.delete_partition` takes the handle by value
-/// and drops it at the end — but only becomes the last clone if no other clone
-/// survives. So we must first remove our cached clone from `engine.partitions`
-/// and hand that owned handle in; otherwise the directory would linger.
+/// In fjall 3.x `delete_keyspace` tombstones the keyspace in the meta keyspace
+/// and marks the handle deleted; it does not remove the on-disk directory. A
+/// recreate of the same name allocates a fresh keyspace (new id + directory), so
+/// the recreated partition is empty regardless of the orphaned directory.
+/// `delete_keyspace` takes the handle by value. We first remove our cached clone
+/// from `engine.partitions` and hand that owned handle in, so no stale clone is
+/// left behind.
 ///
 /// We source the owned handle in order of preference: (1) our cache — the common
-/// case; (2) fjall's keyspace, if the partition exists but wasn't opened through
-/// this engine (e.g. recovered from disk on open); (3) neither — the partition
+/// case; (2) fjall's database, if the keyspace exists but wasn't opened through
+/// this engine (e.g. recovered from disk on open); (3) neither — the keyspace
 /// doesn't exist, so this is a no-op. Deleting a non-existent name must NOT open
-/// a fresh partition just to destroy it (wasteful I/O + transient on-disk state).
+/// a fresh keyspace just to destroy it (wasteful I/O + transient on-disk state).
 ///
 /// We hold the `partitions` lock across the whole operation so a concurrent
 /// [`open_partition`] cannot re-cache a fresh clone mid-delete (which would keep
-/// the directory alive). The lock covers a blocking fsync + `remove_dir_all`;
-/// that is acceptable for the reset use-case this exists for.
-///
-/// # The post-delete reopen window
-/// Even after this returns, an **in-flight background flush or compaction** of
-/// the partition may still hold a `PartitionHandle` clone, so the directory (and
-/// fjall's `.deleted` marker inside it) is removed only once that finishes and
-/// the last clone drops. We do **not** block here waiting for that — instead
-/// [`open_partition`] retries through fjall's transient `PartitionDeleted` while
-/// the marker clears. Waiting on the reopen side
-/// rather than here has the same wall-clock (the drain must finish either way),
-/// works for a caller on *any* handle of the shared engine (not just the one
-/// that deleted), and avoids being fooled by a concurrent recreate at the same
-/// path. With our patched fjall the drain is short: the flush and journal handle
-/// clones are dropped *during* `keyspace.delete_partition` (see the fork patch
-/// notes in `Cargo.toml`), leaving only transient in-flight work.
+/// a handle to a keyspace we are about to destroy). That is acceptable for the
+/// reset use-case this exists for.
 pub fn delete_partition(state: &Arc<HandleState>, name: &str) -> Result<(), EngineError> {
     let engine = live_engine(state)?;
     let mut parts = lock(&engine.partitions);
     let handle = match parts.remove(name) {
         Some(handle) => handle,
-        None if engine.keyspace.partition_exists(name) => engine
+        None if engine.keyspace.keyspace_exists(name) => engine
             .keyspace
-            .open_partition(name, fjall::PartitionCreateOptions::default())
+            .keyspace(name, fjall::KeyspaceCreateOptions::default)
             .map_err(|e| EngineError::Fjall(e.to_string()))?,
         None => return Ok(()),
     };
     engine
         .keyspace
-        .delete_partition(handle)
+        .delete_keyspace(handle)
         .map_err(|e| EngineError::Fjall(e.to_string()))
 }
 
 pub fn resolve_partition(
     state: &Arc<HandleState>,
     name: &str,
-) -> Result<fjall::PartitionHandle, EngineError> {
+) -> Result<fjall::Keyspace, EngineError> {
     let engine = live_engine(state)?;
     let parts = lock(&engine.partitions);
     parts
@@ -477,7 +465,7 @@ pub fn resolve_partition(
 #[allow(dead_code)]
 pub fn with_keyspace<T>(
     state: &Arc<HandleState>,
-    f: impl FnOnce(&fjall::Keyspace) -> T,
+    f: impl FnOnce(&fjall::Database) -> T,
 ) -> Result<T, EngineError> {
     let engine = live_engine(state)?;
     Ok(f(&engine.keyspace))
