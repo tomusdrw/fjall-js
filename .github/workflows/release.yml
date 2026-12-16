@@ -20,6 +20,9 @@ jobs:
           - host: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             output: fjall.linux-x64-gnu.node
+          - host: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            output: fjall.linux-arm64-gnu.node
     steps:
       - uses: actions/checkout@v7
 
@@ -139,6 +142,10 @@ jobs:
         run: npm publish --access public --provenance
         working-directory: npm/linux-x64-gnu
 
+      - name: Publish @fjall-js/fjall-linux-arm64-gnu
+        run: npm publish --access public --provenance
+        working-directory: npm/linux-arm64-gnu
+
       - name: Publish @fjall-js/fjall (main)
         run: npm publish --access public --provenance
 
@@ -150,3 +157,4 @@ jobs:
           files: |
             fjall.darwin-arm64.node
             fjall.linux-x64-gnu.node
+            fjall.linux-arm64-gnu.node

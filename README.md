@@ -14,7 +14,7 @@ TypeScript / Node.js bindings for the [fjall](https://github.com/fjall-rs/fjall)
 npm install @fjall-js/fjall
 ```
 
-The package ships pre-built native binaries via `optionalDependencies`. npm picks the right one for the host automatically; there is no postinstall script and no download server. It covers **macOS arm64** and **Linux x64 (glibc)** — see [Supported platforms](#supported-platforms).
+The package ships pre-built native binaries via `optionalDependencies`. npm picks the right one for the host automatically; there is no postinstall script and no download server. It covers **macOS arm64**, **Linux x64 (glibc)**, and **Linux arm64 (glibc)** — see [Supported platforms](#supported-platforms).
 
 ## Quickstart
 
@@ -222,8 +222,9 @@ Ships pre-built binaries for:
 
 - **macOS arm64** (`darwin-arm64`)
 - **Linux x64, glibc** (`linux-x64-gnu`)
+- **Linux arm64, glibc** (`linux-arm64-gnu`)
 
-Other targets (Linux musl, Linux arm64, macOS x64, Windows) are not yet built — there is no source-build fallback, so `npm install` on an unsupported platform succeeds but `require('@fjall-js/fjall')` throws a clear error at load time. If you need another platform, please open an issue.
+Other targets (Linux musl, macOS x64, Windows) are not yet built — there is no source-build fallback, so `npm install` on an unsupported platform succeeds but `require('@fjall-js/fjall')` throws a clear error at load time. If you need another platform, please open an issue.
 
 ## Naming
 
@@ -244,7 +245,7 @@ The following are **intentionally not included** yet. They are not bugs; they ar
 - Compression and compactor configuration (the block-cache _size_ is configurable via `cacheSizeBytes`)
 - String / JSON convenience helpers (callers pass raw bytes)
 - Built-in cross-process / double-open protection (use your own lockfile — see [Concurrency, sharing & safety](#concurrency-sharing--safety))
-- Linux musl, Linux arm64, macOS x64, Windows binaries
+- Linux musl, macOS x64, Windows binaries
 - Source-build fallback when no prebuilt binary is available
 
 If your use case depends on one of these, please open an issue — prioritization is driven by demand.

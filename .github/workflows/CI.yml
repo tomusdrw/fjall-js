@@ -55,6 +55,9 @@ jobs:
           - host: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             output: fjall.linux-x64-gnu.node
+          - host: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            output: fjall.linux-arm64-gnu.node
     steps:
       - uses: actions/checkout@v7
 

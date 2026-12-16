@@ -1,0 +1,45 @@
+{
+  "name": "@fjall-js/fjall-linux-arm64-gnu",
+  "version": "0.5.0",
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "main": "fjall.linux-arm64-gnu.node",
+  "files": [
+    "fjall.linux-arm64-gnu.node"
+  ],
+  "description": "TypeScript wrapper for the fjall LSM-tree storage engine",
+  "keywords": [
+    "fjall",
+    "lsm-tree",
+    "kv",
+    "key-value",
+    "storage",
+    "database",
+    "rust",
+    "napi"
+  ],
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tomusdrw/fjall-js.git",
+    "directory": "npm/linux-arm64-gnu"
+  },
+  "homepage": "https://github.com/tomusdrw/fjall-js#readme",
+  "bugs": {
+    "url": "https://github.com/tomusdrw/fjall-js/issues"
+  },
+  "engines": {
+    "node": ">=18.17.0"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "libc": [
+    "glibc"
+  ]
+}

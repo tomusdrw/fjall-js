@@ -1,7 +1,7 @@
 name: Version Bump
 
 # Manually-triggered workflow that bumps the package version across every
-# place it lives (root package.json, both npm/<triple>/package.json files and
+# place it lives (root package.json, all npm/<triple>/package.json files and
 # package-lock.json), opens a PR with the change, and creates a DRAFT GitHub
 # release.
 #
@@ -124,7 +124,7 @@ jobs:
 
           git checkout -b "${BRANCH}"
           git add package.json package-lock.json \
-            npm/darwin-arm64/package.json npm/linux-x64-gnu/package.json
+            npm/*/package.json
           git commit -m "chore: bump version to ${TAG}"
           git push --set-upstream origin "${BRANCH}"
 
@@ -135,7 +135,7 @@ jobs:
             --body "$(cat <<EOF
           Automated version bump to \`${TAG}\`.
 
-          Bumps the version in \`package.json\`, both \`npm/<triple>/package.json\`
+          Bumps the version in \`package.json\`, all \`npm/<triple>/package.json\`
           files, and \`package-lock.json\`.
 
           A **draft** GitHub release for \`${TAG}\` was created by the same run.
