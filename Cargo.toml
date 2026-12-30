@@ -15,8 +15,8 @@ crate-type = ["cdylib"]
 # ThreadSafeFunction deferred, which crashes under concurrent Node worker_threads
 # Envs. We use napi `Task`/`AsyncTask` (libuv per-Env async work) instead.
 # See src/lib.rs and .context/ROOT_CAUSE.md.
-napi = { version = "3.17.0", default-features = false, features = ["napi9"] }
-napi-derive = "3.8.0"
+napi = { version = "3.18.0", default-features = false, features = ["napi9"] }
+napi-derive = "3.9.0"
 fjall = "3.1.13"
 
 # fjall 2.11.2 has two bugs in `delete_partition` when a background flush of the
@@ -32,7 +32,7 @@ fjall = "3.1.13"
 fjall = { git = "https://github.com/tomusdrw/fjall", rev = "645bf5ecf833baf60a7ce63cb29289689706f769" }
 
 [build-dependencies]
-napi-build = "2.7.0"
+napi-build = "2.8.0"
 
 [dev-dependencies]
 tempfile = "3"
